@@ -45,6 +45,18 @@
                 'readonly' => true]) ?>
         </div>
         <div class="col-12">
+            <?= form_label('Kode Voucher', 'voucher_code', ['class' => 'form-label']) ?>
+            <?= form_input([
+                'name'        => 'voucher_code',
+                'id'          => 'voucher_code',
+                'class'       => 'form-control',
+                'placeholder' => 'Masukkan kode voucher (opsional)']) ?>
+            <small class="text-muted">
+                Tersedia: PROMO2025 (10%), PROMO2026 (15%), AKHIRTAHUN (25%)
+            </small>
+            <div id="voucher_status" class="mt-1"></div>
+        </div>
+        <div class="col-12">
             <?= form_submit(
                 'submit',
                 'Buat Pesanan',
@@ -79,14 +91,28 @@
               endif;
               ?>
               <tr>
-                  <td colspan="2"></td>
-                  <td>Subtotal</td>
-                  <td><?= number_to_currency($total, 'IDR') ?></td>
+                  <td colspan="3">Subtotal</td>
+                  <td id="row_subtotal"><?= number_to_currency($total, 'IDR') ?></td>
+              </tr>
+              <tr id="row_diskon" style="<?= $diskonVoucher > 0 ? '' : 'display:none;' ?>" class="text-danger">
+                  <td colspan="3">Diskon Voucher</td>
+                  <td>-<span id="val_diskon"><?= number_to_currency($diskonVoucher, 'IDR') ?></span></td>
               </tr>
               <tr>
-                  <td colspan="2"></td>
-                  <td>Total</td>
-                  <td><span id="total"><?= number_to_currency($total, 'IDR') ?></span></td>
+                  <td colspan="3">Biaya Jasa</td>
+                  <td id="row_biaya_jasa"><?= number_to_currency($biayaJasa, 'IDR') ?></td>
+              </tr>
+              <tr id="row_free_mouse" style="<?= $freeMouse > 0 ? '' : 'display:none;' ?>" class="text-success">
+                  <td colspan="3">Free Mouse</td>
+                  <td>-<span id="val_free_mouse"><?= number_to_currency($freeMouse, 'IDR') ?></span></td>
+              </tr>
+              <tr>
+                  <td colspan="3"><strong>Subtotal (+Jasa-Voucher-Free Mouse)</strong></td>
+                  <td><strong id="row_subtotal_promo"><?= number_to_currency($total + $biayaJasa - $diskonVoucher - $freeMouse, 'IDR') ?></strong></td>
+              </tr>
+              <tr>
+                  <td colspan="3"><strong>Grand Total (incl. Ongkir)</strong></td>
+                  <td><strong><span id="total"><?= number_to_currency($total + $biayaJasa - $diskonVoucher - $freeMouse, 'IDR') ?></span></strong></td>
               </tr>
           </tbody>
         </table>
@@ -99,15 +125,76 @@
 $(document).ready(function() {
     let ongkir = 0;
     let subtotal = <?= $total ?>;
+    let biayaJasa = <?= $biayaJasa ?>;
+    let diskonVoucher = <?= $diskonVoucher ?>;
+    let freeMouse = <?= $freeMouse ?>;
+
     hitungTotal();
 
+    function formatIDR(angka) {
+        return `IDR ${Math.round(angka).toLocaleString('id-ID')}`;
+    }
+
     function hitungTotal() {
-        let total = subtotal + ongkir;
+        let subtotalPromo = subtotal + biayaJasa - diskonVoucher - freeMouse;
+        let grandTotal = subtotalPromo + ongkir;
 
         $("#ongkir").val(ongkir);
-        $("#total").text(`IDR ${total.toLocaleString('id-ID')}`);
-        $("#total_harga").val(total);
+        $("#row_biaya_jasa").text(formatIDR(biayaJasa));
+        $("#row_subtotal_promo").text(formatIDR(subtotalPromo));
+        $("#total").text(formatIDR(grandTotal));
+        $("#total_harga").val(grandTotal);
+
+        if (diskonVoucher > 0) {
+            $("#row_diskon").show();
+            $("#val_diskon").text(formatIDR(diskonVoucher));
+        } else {
+            $("#row_diskon").hide();
+        }
+
+        if (freeMouse > 0) {
+            $("#row_free_mouse").show();
+            $("#val_free_mouse").text(formatIDR(freeMouse));
+        } else {
+            $("#row_free_mouse").hide();
+        }
     }
+
+    // Debounce sederhana supaya tidak spam request saat mengetik
+    let voucherTimeout = null;
+    $("#voucher_code").on('input', function() {
+        let kode = $(this).val();
+
+        clearTimeout(voucherTimeout);
+        voucherTimeout = setTimeout(function() {
+            if (kode.trim() === '') {
+                diskonVoucher = 0;
+                $("#voucher_status").html('');
+                hitungTotal();
+                return;
+            }
+
+            $.ajax({
+                url: "<?= site_url('ajax/promo-preview') ?>",
+                method: "POST",
+                dataType: "json",
+                data: { voucher_code: kode },
+                success: function(res) {
+                    diskonVoucher = res.diskon_voucher;
+                    biayaJasa = res.biaya_jasa;
+                    freeMouse = res.free_mouse;
+
+                    if (res.voucher_valid) {
+                        $("#voucher_status").html('<small class="text-success">Voucher valid ✔</small>');
+                    } else {
+                        $("#voucher_status").html('<small class="text-danger">Kode voucher tidak valid</small>');
+                    }
+
+                    hitungTotal();
+                }
+            });
+        }, 400); // tunggu 400ms setelah user berhenti mengetik
+    });
 
 	$('#kelurahan').select2({
 	    placeholder: 'Cari daerah tujuan',

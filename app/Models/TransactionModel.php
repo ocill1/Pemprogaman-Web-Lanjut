@@ -12,7 +12,17 @@ class TransactionModel extends Model
     protected $returnType       = 'array';
     protected $useSoftDeletes   = true; //disesuaikan
     protected $protectFields    = true;
-    protected $allowedFields    = ['username', 'total_harga', 'alamat', 'ongkir', 'status']; //disesuaikan
+    protected $allowedFields    = [
+        'username',
+        'total_harga',
+        'alamat',
+        'ongkir',
+        'status',
+        'biaya_jasa',      // baru: nilai biaya jasa (1% atau 2%)
+        'voucher_code',    // baru: kode voucher yang dipakai
+        'diskon_voucher',  // baru: nilai diskon dari voucher
+        'free_mouse',      // baru: nilai free mouse (150.000 jika eligible)
+    ]; //disesuaikan
 
     protected bool $allowEmptyInserts = false;
     protected bool $updateOnlyChanged = true;

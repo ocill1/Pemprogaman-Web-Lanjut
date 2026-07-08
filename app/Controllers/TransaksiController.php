@@ -18,7 +18,7 @@ class TransaksiController extends BaseController
 
     public function __construct()
     {
-        helper(['number', 'form']);
+        helper(['number', 'form', 'promo']); // 'promo' = helper baru untuk fitur promo
         $this->cart = service('cart');
         $this->transactionModel = new TransactionModel();
         $this->transactionDetailModel = new TransactionDetailModel(); 
@@ -101,11 +101,22 @@ class TransaksiController extends BaseController
         $response = $service->getDestination('semarang');
         $response2 = $service->getCost('64999','65042','1000','jne');
 
+        $subtotal = $this->cart->total();
+
+        // Preview awal (belum ada kode voucher yang dimasukkan)
+        $biayaJasa     = hitung_biaya_jasa($subtotal);
+        $diskonVoucher = hitung_diskon_voucher($subtotal, null);
+        $freeMouse     = hitung_free_mouse($subtotal);
+
         $data = [
-            'items' => $this->cart->contents(),
-            'total' => $this->cart->total(),
-            'response' => $response,
-            'response2' => $response2
+            'items'          => $this->cart->contents(),
+            'total'          => $subtotal,
+            'response'       => $response,
+            'response2'      => $response2,
+            'voucherCode'    => '',
+            'biayaJasa'      => $biayaJasa,
+            'diskonVoucher'  => $diskonVoucher,
+            'freeMouse'      => $freeMouse,
         ];
 
         return view('v_checkout', $data);
@@ -155,6 +166,32 @@ class TransaksiController extends BaseController
 
         return $this->response->setJSON($results);
     }
+
+    /**
+     * Endpoint AJAX: dipanggil dari v_checkout.php setiap kali
+     * user mengetik/mengubah kode voucher, supaya preview
+     * biaya jasa, diskon voucher, dan free mouse ter-update
+     * tanpa reload halaman.
+     */
+    public function promoPreview()
+    {
+        $subtotal    = $this->cart->total(); // ambil dari cart, jangan percaya input client
+        $voucherCode = $this->request->getPost('voucher_code');
+
+        $biayaJasa     = hitung_biaya_jasa($subtotal);
+        $diskonVoucher = hitung_diskon_voucher($subtotal, $voucherCode);
+        $freeMouse     = hitung_free_mouse($subtotal);
+
+        return $this->response->setJSON([
+            'subtotal'       => $subtotal,
+            'biaya_jasa'     => $biayaJasa,
+            'diskon_voucher' => $diskonVoucher,
+            'free_mouse'     => $freeMouse,
+            'voucher_valid'  => $diskonVoucher > 0,
+            'subtotal_promo' => $subtotal + $biayaJasa - $diskonVoucher - $freeMouse,
+        ]);
+    }
+
     public function buy()
     { 
         $cartItems = $this->cart->contents();
@@ -171,14 +208,26 @@ class TransaksiController extends BaseController
             $subtotal += $item['qty'] * $item['price'];
         }
 
-        $ongkir = (int) $this->request->getPost('ongkir');
+        $ongkir      = (int) $this->request->getPost('ongkir');
+        $voucherCode = $this->request->getPost('voucher_code');
+
+        // Hitung ulang di server, jangan percaya nilai dari form
+        $biayaJasa     = hitung_biaya_jasa($subtotal);
+        $diskonVoucher = hitung_diskon_voucher($subtotal, $voucherCode);
+        $freeMouse     = hitung_free_mouse($subtotal);
+
+        $grandTotal = $subtotal + $biayaJasa - $diskonVoucher - $freeMouse + $ongkir;
 
         $transaction = [
-            'username'    => $this->request->getPost('username'),
-            'alamat'      => $this->request->getPost('alamat'),
-            'ongkir'      => $ongkir,
-            'total_harga' => $subtotal + $ongkir,
-            'status'      => 0, 
+            'username'       => $this->request->getPost('username'),
+            'alamat'         => $this->request->getPost('alamat'),
+            'ongkir'         => $ongkir,
+            'total_harga'    => $grandTotal,
+            'status'         => 0,
+            'biaya_jasa'     => $biayaJasa,
+            'voucher_code'   => $diskonVoucher > 0 ? strtoupper(trim($voucherCode)) : null,
+            'diskon_voucher' => $diskonVoucher,
+            'free_mouse'     => $freeMouse,
         ];
 
         // insert transaction
